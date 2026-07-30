@@ -240,10 +240,19 @@ public final class DeckSpecLoader {
         let templateCount = document.slideCount
         let writer = try CanvasWriter()
 
+        // Free-form (no `from`) slides clone a *blank* master rather than slide 0.
+        // Slide 0 is the Cover master, whose empty title/media placeholders (a
+        // media/object placeholder in particular) survive `blankSlide` — they
+        // can't be deleted — and crash newer Keynote (15.x) when it opens a
+        // free-form slide carrying them. The Blank master has only plain
+        // title/body text placeholders, which render harmlessly. Fall back to
+        // slide 0 if the template has no Blank layout.
+        let freeformSource = library.slideIndex(for: "Blank") ?? 0
+
         // Clone a working slide per spec slide, moving each clone to the tail so
         // the original example slides stay at the front for removal.
         for slide in spec.slides {
-            let sourceIndex = slide.from != nil ? try resolveLayout(slide.from, library: library) : 0
+            let sourceIndex = slide.from != nil ? try resolveLayout(slide.from, library: library) : freeformSource
             try document.duplicateSlide(at: sourceIndex)
             try document.moveSlide(from: sourceIndex + 1, to: document.slideCount - 1)
         }
