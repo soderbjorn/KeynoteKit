@@ -140,6 +140,29 @@ public final class DeckSpecLoader {
                 if let transition = slide.transition, let d = transition.direction, direction(d) == nil {
                     issues.append("\(path).transition: unknown direction \"\(d)\"")
                 }
+                // A `from` slide MAY also carry free-form `elements`, rendered on
+                // top of the filled master (icons, callouts, charts…). Validate
+                // them exactly like a free-form slide's elements.
+                if let elements = slide.elements {
+                    var names = Set<String>()
+                    for (elementIndex, element) in elements.enumerated() {
+                        let elementPath = "\(path).elements[\(elementIndex)]"
+                        if let name = element.name, !names.insert(name).inserted {
+                            issues.append("\(elementPath): duplicate element name \"\(name)\"")
+                        }
+                        if element.frame == nil { issues.append("\(elementPath): missing frame") }
+                        if element.type == "image", let ref = element.image,
+                           let url = imageURLForValidation(ref), !FileManager.default.fileExists(atPath: url.path) {
+                            issues.append("\(elementPath): image not found: \(ref)")
+                        }
+                        do { _ = try self.element(element) }
+                        catch let error as DeckSpecError {
+                            if case .validation(let messages) = error {
+                                issues.append(contentsOf: messages.map { "\(elementPath): \($0)" })
+                            } else { issues.append("\(elementPath): \(error)") }
+                        } catch { issues.append("\(elementPath): \(error)") }
+                    }
+                }
                 continue
             }
 
@@ -252,6 +275,15 @@ public final class DeckSpecLoader {
         for (index, slide) in spec.slides.enumerated() {
             if slide.from != nil {
                 try fillTemplateSlide(slide, at: index, in: &document)
+                // Overlay any free-form `elements` ON TOP of the filled master.
+                // No background is applied — the master's own background shows
+                // through — and the slide is NOT blanked, so its placeholders
+                // stay. This is what lets a deck start from a real Keynote layout
+                // and still add icons/callouts/charts at build time.
+                if let elements = slide.elements, !elements.isEmpty {
+                    let overlay = Canvas(elements: try elements.map { try element($0) })
+                    try writer.render(overlay, ontoSlideAt: index, in: &document, paragraphStyles: styleIDs)
+                }
             } else {
                 try blankSlide(at: index, in: &document)
                 let (canvas, _) = try canvas(for: slide)
